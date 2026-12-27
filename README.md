@@ -1,0 +1,40 @@
+# Fatigue log
+
+## Daily use on your Mac
+    cd <this folder>
+    python3 export_garmin.py --update
+    python3 -m http.server 8000 --bind 127.0.0.1
+Open http://localhost:8000. **Log** is the daily check-in, **History** has past days, crashes and exports,
+**Stats** has averages and Garmin history. Exercise names you save are suggested as tags next time.
+
+If GarminDB is not in the default place, add `--db-dir <folder with the .db files>` and
+`--config <folder with GarminConnectConfig.json>`.
+
+Resting HR is only exported for days when the watch also recorded sleep. Otherwise Garmin
+reports exercise heart rate as "resting".
+
+## Run the export automatically
+`crontab -e`, then add (use your real paths; `which python3` and `which garmindb_cli.py`):
+
+    0 8 * * * PATH=/folder/with/garmindb_cli:$PATH /path/to/python3 /path/to/export_garmin.py --update >> /tmp/garmin_export.log 2>&1
+
+The Mac must be awake at 8am. macOS blocks scheduled jobs from reading Desktop, Documents and
+Downloads, so keep GarminDB and its data outside those folders. Garmin sign-in stays in your own GarminDB config.
+
+## Lab results
+The **Labs** tab reads `labs.json` from this folder, or a file you import. Flags are the lab's own; the app does not interpret results.
+
+    {"panels": [{"name": "Panel", "note": "optional", "tests": [{"name": "Test", "unit": "mmol/L", "ref": "1.0-2.0",
+      "results": {"2026-01-31": {"value": "2.1", "flag": "H", "ref": "only if this result used another range"}}}]}]}
+
+## Sync between phone and Mac
+1. In a new Google Sheet, open Extensions > Apps Script, paste in `google-sheets.gs` and save.
+2. Deploy > New deployment > Web app. Execute as: me. Access: anyone. (Requests without the key are refused.)
+3. Put the web app address in `SYNC_URL` in `log.js`.
+4. Run `setup` in the script editor. The Sheet's **Connect** tab then has the link to open once on each device.
+
+## Notes
+- This repo is public: never commit garmin.json, labs.json or exported CSVs.
+- Entries are saved in the browser first, then synced to a private Google Sheet on devices that have the sync key.
+- Never commit the sync key.
+- The status never says to push. It is a log, not medical advice.
