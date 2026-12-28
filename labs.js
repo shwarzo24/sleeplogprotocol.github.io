@@ -35,12 +35,12 @@
       });
     });
     if (data) view.append(el('p', 'High and Low are the lab\'s own flags, against the range it used at the time. Ask your GP what they mean for you.', 'font-size:0.75rem;color:var(--ink3);margin:1.25rem 0'));
-    const label = el('label', 'Import lab file', 'display:inline-block;margin-top:8px'); label.className = 'export-btn';
+    const label = el('label', 'Lab file'); label.className = 'export-btn';
     const input = el('input'); input.type = 'file'; input.accept = '.json'; input.hidden = true;
     input.onchange = async () => {
       try { accept(JSON.parse(await input.files[0].text())); toast('Lab results loaded'); } catch { toast('Could not read that file'); }
     };
-    label.append(input); view.append(label);
+    label.append(input); document.getElementById('labImport').replaceChildren(label);
   }
 
   function accept(data) {

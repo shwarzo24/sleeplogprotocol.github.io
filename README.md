@@ -4,8 +4,8 @@
     cd <this folder>
     python3 export_garmin.py --update
     python3 -m http.server 8000 --bind 127.0.0.1
-Open http://localhost:8000. **Log** is the daily check-in, **History** has past days, crashes and exports,
-**Stats** compares this week with last, charts fatigue and energy, shows the 2 days before each crash, and has Garmin recovery and activity. Exercise names you save are suggested as tags next time.
+Open http://localhost:8000. **Log** is the daily check-in, **History** has past days, the gear has settings, sync and exports,
+**Stats** compares this week with last, charts fatigue and energy, shows the 2 days before each crash, compares fatigue 1 to 3 days after each activity, and has Garmin recovery and activity. Exercise names you save are suggested as tags next time.
 
 If GarminDB is not in the default place, add `--db-dir <folder with the .db files>` and
 `--config <folder with GarminConnectConfig.json>`.
@@ -41,4 +41,6 @@ and add `--sync` to the export command.
 - This repo is public: never commit garmin.json, labs.json or exported CSVs.
 - Entries are saved in the browser first, then synced to a private Google Sheet on devices that have the sync key.
 - Never commit the sync key.
-- The status never says to push. It is a log, not medical advice.
+- The status can suggest one small increase, but only while "Allow increase suggestions" is ticked (it starts on;
+  each device remembers your choice) and every check passes. Missing data counts as a fail. It is a log, not medical advice.
+- `node --test` checks the status and activity rules on made-up data.

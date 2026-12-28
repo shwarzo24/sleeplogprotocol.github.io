@@ -1,6 +1,6 @@
 // Daily log, history and stats. Saved in this browser first, then synced to a Google Sheet if connected.
 (() => {
-  const KEY = 'energy_log_v1', OLD = 'sleep_log_v1', GKEY = 'garmin_v1';
+  const KEY = 'energy_log_v1', OLD = 'sleep_log_v1', GKEY = 'garmin_v1', AKEY = 'allow_increase_v1';
   const $ = id => document.getElementById(id);
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
   const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -9,6 +9,7 @@
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const longDate = d => new Date(d + 'T12:00').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long' });
   const garmin = () => read(GKEY, { days: {} });
+  const allowed = () => localStorage.getItem(AKEY) !== 'false'; // on until you untick it; read() would lose a saved false
 
   // One record per day; sleep is the night that ended that morning.
   // Entries from the old sleep log were dated by the evening, so they belong to the next day.
@@ -80,12 +81,8 @@
     <button class="save-btn" id="eSave">Save</button>`;
 
   $('view-history').innerHTML = `
-    <div class="history-bar"><h2>All entries</h2>
-      <div style="display:flex;gap:8px"><button class="export-btn" id="hCsv">Export</button><button class="export-btn" id="eGp">GP summary</button></div></div>
     <div class="section-head">Every day</div><div id="historyList"></div>
-    <div class="section-head">Sync</div><p class="field-lbl" id="syncInfo"></p>
-    <div style="display:flex;gap:8px;margin-top:8px"><input type="text" id="syncKey" aria-label="Sync key" placeholder="Paste sync key" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0">
-      <button class="export-btn" id="syncBtn"></button></div>`;
+    <p class="field-lbl" style="margin-top:1.5rem">Exports, the GP summary and sync are in Settings, the gear at the top right.</p>`;
 
   $('view-stats').innerHTML = `
     <div class="section-head">Last 7 days</div><p class="field-lbl" id="weekNote"></p>
@@ -94,6 +91,7 @@
     <select id="tRange" aria-label="Period shown for fatigue and energy"><option value="28">Last 4 weeks</option><option value="91">Last 3 months</option><option value="0">Everything</option></select>
     <div id="trend"></div>
     <div class="section-head">Before each crash</div><div id="eCrashes"></div>
+    <div class="section-head">After each activity</div><div id="afterActs"></div>
     <div class="section-head">Time in bed vs. energy</div><div id="corrCharts"></div>
     <div class="section-head">Recovery, from your watch</div>
     <p class="field-lbl">Latest readings, next to your own usual.</p>
@@ -103,8 +101,23 @@
     <div id="recCharts"></div>
     <div class="section-head">Activity, from your watch</div><div id="hCharts"></div>
     <p class="field-lbl" id="eGarmin" style="margin-top:1rem"></p>
-    <details><summary>Import a file by hand</summary><p class="field-lbl">Garmin updates arrive on their own, so you rarely need this.</p>
-      <label class="export-btn" style="display:inline-block;margin-top:8px">Import Garmin file<input type="file" id="eImport" accept=".json" hidden></label></details>`;
+    `;
+
+  $('settings').innerHTML = `
+    <div class="chart-title">Daily status</div>
+    <div class="field"><label class="field-lbl" for="allowUp">Allow increase suggestions</label><input type="checkbox" id="allowUp"></div>
+    <p class="field-lbl">Only shows when every check passes. Remembered on this device.</p>
+    <div class="chart-title">Sync</div><p class="field-lbl" id="syncInfo"></p>
+    <div style="display:flex;gap:8px;margin-top:8px"><input type="text" id="syncKey" aria-label="Sync key" placeholder="Paste sync key" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0">
+      <button class="export-btn" id="syncNow">Sync now</button><button class="export-btn" id="syncBtn"></button></div>
+    <div class="chart-title">Export</div><p class="field-lbl">Spreadsheet files. The GP summary adds 90 days of Garmin data.</p>
+    <div style="display:flex;gap:8px;margin-top:8px"><button class="export-btn" id="hCsv">All entries</button><button class="export-btn" id="eGp">GP summary</button></div>
+    <div class="chart-title">Import a file by hand</div><p class="field-lbl">Rarely needed. Garmin updates arrive on their own.</p>
+    <div style="display:flex;gap:8px;margin-top:8px"><label class="export-btn">Garmin file<input type="file" id="eImport" accept=".json" hidden></label><span id="labImport" style="display:contents"></span></div>`;
+  const openSettings = on => { $('settings').hidden = !on; $('gear').setAttribute('aria-expanded', on); };
+  $('gear').onclick = () => openSettings($('settings').hidden);
+  document.addEventListener('pointerdown', ev => { if (!ev.target.closest('#settings, #gear')) openSettings(false); });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('settings').hidden) { openSettings(false); $('gear').focus(); } });
 
   const picked = {}; // star and yes/no answers
   let tags = [], dirty = false;
@@ -120,6 +133,8 @@
     picked[k] = picked[k] === v ? '' : v; dirty = true; paint(); // tap again to clear
   });
   $('view-log').addEventListener('input', ev => { if (ev.target.id !== 'eDate') dirty = true; });
+  $('allowUp').checked = allowed();
+  $('allowUp').onchange = ev => { write(AKEY, ev.target.checked); render(); };
 
   // ── Exercise tags: anything saved before is suggested while typing ──
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -181,25 +196,82 @@
     return (v[Math.floor((v.length-1)/2)] + v[Math.ceil((v.length-1)/2)]) / 2;
   }
 
-  // Only ever says rest, keep it light, or get help. It never says push.
-  function status() {
-    const today = local(new Date()), L = logs(), e = L[today], days = garmin().days, g = days[today] || {};
+  // Suggests a small increase only if the setting is on and every gate passes. Missing data fails a gate.
+  // Otherwise it only says rest, hold steady, check in, or get help. Pure: status.test.js runs it on made-up data.
+  function decide(L, days, today, allow) {
+    const e = L[today], g = days[today] || {};
     if ([0,1,2].some(i => L[ago(today,i)]?.redflag))
-      return ['Get medical care', 'You logged warning symptoms. Get seen today; call 000 if severe.'];
+      return { state: 'care', title: 'Get medical care', why: 'You logged warning symptoms. Get seen today; call 000 if severe.' };
     const why = [], tired = e && e.fatigue !== '' && e.fatigue != null;
     if ([0,1,2].some(i => L[ago(today,i)]?.crash)) why.push('crash in the last 3 days');
     if (tired && e.fatigue >= 6) why.push('high fatigue');
     const base = baseline(days, today, 'rhr');
     if (base && g.rhr >= base + 5) why.push(`resting HR ${g.rhr} vs usual ${base}`);
     if (g.hrv && g.hrvLow && g.hrv < g.hrvLow) why.push('HRV below your range');
-    if (why.length) return ['Rest', why.join(', ')];
-    if (!tired) return ['Check in first', 'Add your fatigue score for today.'];
-    return ['Keep it light', 'No warning signs logged. This does not rule out a delayed crash.'];
+    if (why.length) return { state: 'rest', title: 'Rest', why: why.join(', ') };
+    if (!tired) return { state: 'check', title: 'Check in first', why: 'Add your fatigue score for today.' };
+    const held = allow ? holding(L, days, today) : ['off'];
+    if (!held.length) return { state: 'increase', title: 'OK to increase', why: 'One small step, physical or mental, not both. Then hold for 2 weeks.' };
+    return { state: 'stable', title: 'Keep it stable', why: `${allow ? `Holding: ${held.slice(0, 3).join('; ')}` : 'No warning signs logged'}. This does not rule out a delayed crash.` };
   }
 
+  const toNum = v => v == null || String(v).trim() === '' || isNaN(v) ? null : Number(v); // blank is never 0
+
+  // Every reason not to suggest an increase, in plain words. Day 0 is today.
+  function holding(L, days, today) {
+    const vals = (k, from, to) => { const out = []; for (let i = from; i <= to; i++) { const v = toNum(L[ago(today, i)]?.[k]); if (v != null) out.push(v); } return out; };
+    const mean = v => v.reduce((a,b) => a+b, 0) / v.length;
+    const median = v => { v = [...v].sort((a,b) => a-b); return (v[Math.floor((v.length-1)/2)] + v[Math.ceil((v.length-1)/2)]) / 2; };
+    const last = k => { for (let i = 0; i <= 27; i++) if (L[ago(today, i)]?.[k]) return i; return null; };
+    const out = [], when = i => i === 0 ? 'today' : i === 1 ? 'yesterday' : `${i} days ago`;
+
+    const crash = last('crash'), flag = last('redflag');
+    if (crash != null) out.push(`crash ${when(crash)}`);
+    if (flag != null) out.push(`warning symptoms ${when(flag)}`);
+
+    const now = toNum(L[today]?.fatigue);
+    if (now == null || now > 3) out.push(now == null ? 'no fatigue score today' : `fatigue is ${now} today, needs 3 or less`);
+    const n14 = vals('fatigue', 0, 13).length, n28 = vals('fatigue', 0, 27).length;
+    if (n14 < 12) out.push(`fatigue logged on ${n14} of the last 14 days, needs 12`);
+    if (n28 < 21) out.push(`fatigue logged on ${n28} of the last 28 days, needs 21`);
+    const week = vals('fatigue', 0, 6), before = vals('fatigue', 7, 27); // either being empty already fails the counts above
+    if (week.length && median(week) > 3) out.push(`typical fatigue this week is ${median(week)}, needs 3 or less`);
+    if (week.length && before.length && median(week) > median(before)) out.push('typical fatigue is higher this week than the 3 weeks before');
+
+    const energy = [1,2,3].flatMap(i => ['morningEnergy', 'afternoonEnergy'].map(k => toNum(L[ago(today, i)]?.[k])));
+    if (energy.includes(null)) out.push('energy not fully logged for the last 3 days');
+    else if (energy.some(v => v < 3)) out.push('energy was below 3 in the last 3 days');
+
+    [['physical', 'physical effort'], ['mental', 'mental effort']].forEach(([k, name]) => {
+      const a = vals(k, 1, 7), b = vals(k, 8, 14);
+      if (a.length < 6 || b.length < 6) out.push(`${name} logged on ${a.length} and ${b.length} days of the last 2 weeks, needs 6 in each`);
+      else if (mean(a) > 1.1 * mean(b) + 1e-9) out.push(`${name} has already gone up this week`); // 1e-9: rounding
+    });
+
+    const d = [today, ago(today, 1)].find(x => toNum(days[x]?.rhr)), g = days[d], usual = d && baseline(days, d, 'rhr');
+    if (!d) out.push('no overnight resting HR for today or yesterday');
+    else if (!usual) out.push('not enough overnight resting HR to know your usual');
+    else if (toNum(g.rhr) >= usual + 5) out.push(`resting HR ${g.rhr} vs usual ${usual}`);
+    if (d && toNum(g.hrv) != null && toNum(g.hrvLow) != null && toNum(g.hrv) < toNum(g.hrvLow)) out.push('HRV below your range');
+    return out;
+  }
+  // Fatigue 1, 2 and 3 days after each exercise tag, next to days that were neither the activity nor the 3 days after it.
+  // An average needs at least 5 scored days, otherwise it is null.
+  function afterActivity(L) {
+    const tags = {}, need = 5;
+    Object.keys(L).sort().forEach(d => new Map((L[d].exercise || []).map(t => [t.toLowerCase(), t])).forEach((t, k) => { (tags[k] ||= { days: [] }).name = t; tags[k].days.push(d); }));
+    const score = ds => { const v = ds.map(d => toNum(L[d]?.fatigue)).filter(x => x != null); return v.length < need ? null : { mean: v.reduce((a,b) => a+b, 0) / v.length, n: v.length }; };
+    return Object.values(tags).map(({ name, days }) => {
+      const near = new Set(days.flatMap(d => [0,1,2,3].map(i => ago(d, -i))));
+      return { name, times: days.length, after: [1,2,3].map(i => score(days.map(d => ago(d, -i)))), other: score(Object.keys(L).filter(d => !near.has(d))) };
+    }).sort((a, b) => b.times - a.times || a.name.localeCompare(b.name));
+  }
+  // end of tested rules
+
   function render() {
-    const [title, why] = status(), G = garmin();
+    const G = garmin(), { state, title, why } = decide(logs(), G.days, local(new Date()), allowed());
     $('todayLabel').textContent = new Date().toLocaleDateString('en-AU', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+    $('eStatus').className = 'stat-card ' + ({ care: 'lo', rest: 'lo', stable: 'mid', increase: 'hi' }[state] || '');
     $('eStatus').innerHTML = `<div class="stat-val">${esc(title)}</div><div class="stat-sub">${esc(why)}</div>`;
     $('eGarmin').textContent = G.exported ? `Garmin data up to ${Object.keys(G.days).sort().pop() || '?'} (exported ${G.exported.replace('T',' ')})` : 'No Garmin data loaded.';
   }
@@ -281,7 +353,7 @@
 
   function renderStats() {
     const L = logs();
-    renderWeek(L); renderTrend(L); renderCrashes(L); renderBed(L); renderHistoryCharts();
+    renderWeek(L); renderTrend(L); renderCrashes(L); renderAfter(L); renderBed(L); renderHistoryCharts();
   }
 
   function renderWeek(L) {
@@ -324,6 +396,15 @@
     }).join('') + (crashes.length > 5 ? '<p class="field-lbl">Showing the latest 5. Older ones are marked in History.</p>' : '') || '<p class="field-lbl">No crashes logged.</p>';
   }
 
+  function renderAfter(L) {
+    const all = afterActivity(L), ready = all.filter(t => t.after.some(Boolean)), waiting = all.filter(t => !t.after.some(Boolean));
+    const cell = v => v ? `${v.mean.toFixed(1)}<div class="stat-sub" style="white-space:nowrap">${n(v.n, 'day', 'days')}</div>` : '–';
+    $('afterActs').innerHTML = (ready.length ? `<p class="field-lbl">Average fatigue out of 10. Higher is worse.</p>${table(['', '1 day later', '2 days later', '3 days later', 'Other days'],
+      ready.map(t => [`${esc(t.name)}<div class="stat-sub">${n(t.times, 'time', 'times')}</div>`, ...t.after.map(cell), cell(t.other)]))}
+      <p class="field-lbl">A pattern, not proof. You may do more on days you already feel better, which can hide the cost.</p>` : '')
+      + (waiting.length || !ready.length ? `<p class="field-lbl">An activity shows here after 5 times, with fatigue logged on the days that follow.${waiting.length ? ` So far: ${waiting.slice(0, 5).map(t => `${esc(t.name)} (${t.times})`).join(', ')}.` : ''}</p>` : '');
+  }
+
   function renderBed(L) {
     const slept = Object.values(L).filter(nightHours), by = {};
     slept.forEach(e => (by[Math.floor(nightHours(e))] ||= []).push(e));
@@ -337,7 +418,7 @@
   const mean = v => v.length ? v.reduce((a,b) => a+b, 0) / v.length : null;
   const whole = v => Math.round(v).toLocaleString('en-AU');
   const metrics = [['steps', 'Steps/day', whole], ['mins', 'Activity min', whole], ['exHr', 'Activity HR', whole], ['rhr', 'Resting HR, overnight', whole], ['rhrDay', 'Resting HR, daytime', whole],
-    ['stress', 'Stress', whole], ['bodyBattery', 'Body Battery high', whole], ['sleepHours', 'Sleep h', v => v.toFixed(1)], ['hrv', 'HRV', whole]];
+    ['stress', 'Stress', whole]];
 
   function weekly(days) {
     const dates = Object.keys(days).sort(); if (!dates.length) return [];
@@ -346,7 +427,7 @@
     for (let w = monday(dates[0]); w <= last; w = ago(w, -7)) {
       const ds = by[w] || [], acts = ds.flatMap(d => d.activities || []), vals = k => ds.map(d => d[k]).filter(v => v != null);
       const hr = acts.filter(a => a.avgHr && a.minutes), hrMin = hr.reduce((t,a) => t + a.minutes, 0), o = { week: w };
-      ['steps', 'rhr', 'rhrDay', 'stress', 'bodyBattery', 'sleepHours', 'hrv'].forEach(k => o[k] = mean(vals(k)));
+      ['steps', 'rhr', 'rhrDay', 'stress'].forEach(k => o[k] = mean(vals(k)));
       out.push({ ...o, nSteps: vals('steps').length, nActs: acts.length, mins: acts.length ? acts.reduce((t,a) => t + a.minutes, 0) : null,
         exHr: hrMin ? hr.reduce((t,a) => t + a.avgHr * a.minutes, 0) / hrMin : null }); // longer sessions count more
     }
@@ -399,7 +480,7 @@
   // Latest reading of each kind next to your own usual (median of the 28 days before, if there are 7 readings).
   function recoveryCards(days) {
     const dates = Object.keys(days).sort().reverse();
-    return [['Resting heart rate', ['rhr', 'rhrDay'], ' bpm'], ['Stress', ['stress'], ''], ['Body Battery high', ['bodyBattery'], ''], ['Sleep', ['sleepHours'], 'h'], ['HRV', ['hrv'], ' ms']].map(([label, keys, unit]) => {
+    return [['Resting heart rate', ['rhr', 'rhrDay'], ' bpm'], ['Stress', ['stress'], '']].map(([label, keys, unit]) => {
       const d = dates.find(d => keys.some(k => days[d][k] != null)); if (!d) return '';
       const k = keys.find(k => days[d][k] != null), usual = baseline(days, d, k);
       return card(days[d][k] + unit, label, `${dayMonth(d)}${k === 'rhrDay' ? ', daytime estimate' : ''}<br>${usual ? `Usual: ${usual}${unit}` : 'Usual: needs 7 recent days'}`);
@@ -409,7 +490,7 @@
   // Do the watch readings differ on your worse days? Needs 5 days of each before it says anything.
   function compare(days) {
     const L = logs(), scored = Object.keys(L).filter(d => has(L[d].fatigue) && days[d]), hi = scored.filter(d => L[d].fatigue >= 6), lo = scored.filter(d => L[d].fatigue < 6);
-    const rows = [['Resting HR, overnight', 'rhr'], ['Resting HR, daytime', 'rhrDay'], ['Stress', 'stress'], ['Body Battery high', 'bodyBattery'], ['Body Battery low', 'bodyBatteryLow'], ['Sleep h', 'sleepHours'], ['HRV', 'hrv']].map(([l, k]) => {
+    const rows = [['Resting HR, overnight', 'rhr'], ['Resting HR, daytime', 'rhrDay'], ['Stress', 'stress']].map(([l, k]) => {
       const a = hi.map(d => days[d][k]).filter(has), b = lo.map(d => days[d][k]).filter(has);
       return a.length >= 5 && b.length >= 5 && [l, `${avg(a)} (${a.length} days)`, `${avg(b)} (${b.length} days)`]; }).filter(Boolean);
     return rows.length ? table(['Average', 'Fatigue 6 or more', 'Fatigue under 6'], rows)
@@ -429,14 +510,8 @@
           : `<circle cx="${x(i)}" cy="${y(get(d))}" r="3.5" fill="var(--paper)" stroke="var(--accent)" stroke-width="2"/>`).join('') });
     };
     dots('Resting heart rate', 'resting heart rate', ['rhr', 'rhrDay'], null, d => days[d].rhr != null ? `${days[d].rhr} bpm, overnight` : `${days[d].rhrDay} bpm, daytime estimate`, [['var(--accent)', 'Overnight'], ['hollow', 'Daytime estimate, usually higher']]);
-    dots('HRV', 'HRV', ['hrv'], null, d => `${days[d].hrv} ms`);
     dots('Stress score (0 to 100, daily average)', 'stress', ['stress'], [0, 50, 100], d => `${days[d].stress}`);
-    const bb = d => days[d]?.bodyBattery != null && days[d]?.bodyBatteryLow != null;
-    if (xs.filter(bb).length < 3) missing.push('Body Battery');
-    else plot(rec, { title: 'Body Battery, lowest to highest', xs, ticks: [0, 50, 100], has: bb, say: d => `${days[d].bodyBatteryLow} to ${days[d].bodyBattery}`,
-      marks: (x, y, slot) => { const w = Math.min(10, Math.max(3, slot - 2)); return xs.map((d, i) => bb(d) ? `<rect x="${x(i)-w/2}" width="${w}" y="${y(days[d].bodyBattery)}" height="${Math.max(2, y(days[d].bodyBatteryLow) - y(days[d].bodyBattery))}" rx="${Math.min(4, w/2)}" fill="var(--accent)"/>` : '').join(''); } });
-    dots('Sleep', 'sleep', ['sleepHours'], null, d => `${days[d].sleepHours}h`);
-    if (missing.length) rec.insertAdjacentHTML('beforeend', `<p class="field-lbl">Too few readings to chart: ${missing.join(', ')}. ${missing.some(m => m === 'sleep' || m === 'HRV') ? 'These need the watch worn overnight, and HRV also needs a watch that records it.' : ''}</p>`);
+    if (missing.length) rec.insertAdjacentHTML('beforeend', `<p class="field-lbl">Too few readings to chart: ${missing.join(', ')}.</p>`);
 
     const wk = weeks.map(w => w.week), of = Object.fromEntries(weeks.map(w => [w.week, w]));
     const bars = (title, k, say) => { const vals = weeks.map(w => w[k]).filter(v => v != null); if (!vals.length) return;
@@ -491,15 +566,16 @@
   const fileTime = n => n === 'garmin' ? Date.parse(garmin().exported) || 0 : read('labs_time_v1', 0);
   let busy = false, again = false, note = '';
   function showSync() {
-    const on = !!read(SKEY, ''), text = !SYNC_URL ? 'Saved on this device only' : note || (on ? 'Not synced yet' : 'Saved on this device only. Connect under History > Sync.');
-    $('syncLine').textContent = text; $('syncInfo').textContent = text;
-    $('syncKey').hidden = on; $('syncBtn').textContent = on ? 'Disconnect' : 'Connect'; $('syncBtn').disabled = !SYNC_URL;
+    const on = !!read(SKEY, ''), text = !SYNC_URL ? 'Saved on this device only' : note || (on ? 'Not synced yet' : 'Saved on this device only. Connect in Settings.');
+    $('syncLine').textContent = text; $('syncInfo').textContent = text.replace(' Connect in Settings.', '');
+    $('syncKey').hidden = on; $('syncNow').hidden = !on; $('syncBtn').textContent = on ? 'Disconnect' : 'Connect'; $('syncBtn').disabled = !SYNC_URL;
   }
   function connect(key) {
     if (key === read(SKEY, '')) return;
     if (key) write(SKEY, key); else localStorage.removeItem(SKEY);
     localStorage.removeItem(SENT); note = ''; showSync(); if (key) sync();
   }
+  $('syncNow').onclick = () => sync();
   $('syncBtn').onclick = () => { if (read(SKEY, '')) { if (confirm('Stop syncing on this device? Entries stay here and in the Sheet.')) connect(''); }
     else if ($('syncKey').value.trim()) { connect($('syncKey').value.trim().replace(/^.*#key=/, '')); $('syncKey').value = ''; } };
 
