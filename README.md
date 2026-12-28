@@ -5,13 +5,14 @@
     python3 export_garmin.py --update
     python3 -m http.server 8000 --bind 127.0.0.1
 Open http://localhost:8000. **Log** is the daily check-in, **History** has past days, crashes and exports,
-**Stats** has averages and Garmin history. Exercise names you save are suggested as tags next time.
+**Stats** compares this week with last, charts fatigue and energy, shows the 2 days before each crash, and has Garmin recovery and activity. Exercise names you save are suggested as tags next time.
 
 If GarminDB is not in the default place, add `--db-dir <folder with the .db files>` and
 `--config <folder with GarminConnectConfig.json>`.
 
-Resting HR is only exported for days when the watch also recorded sleep. Otherwise Garmin
-reports exercise heart rate as "resting".
+Resting HR is exported for days when the watch also recorded sleep. Days with 10 or more hours of wear
+but no sleep give a rougher daytime estimate, shown separately. Stress and Body Battery need 6 hours.
+On less wear, Garmin's daily figures are misleading (for example exercise heart rate as "resting").
 
 ## Run the export automatically
 `crontab -e`, then add (use your real paths; `which python3` and `which garmindb_cli.py`):
@@ -32,6 +33,9 @@ The **Labs** tab reads `labs.json` from this folder, or a file you import. Flags
 2. Deploy > New deployment > Web app. Execute as: me. Access: anyone. (Requests without the key are refused.)
 3. Put the web app address in `SYNC_URL` in `log.js`.
 4. Run `setup` in the script editor. The Sheet's **Connect** tab then has the link to open once on each device.
+
+To send Garmin data to the Sheet without opening the app, save the key in `~/.fatigue-log-key`
+and add `--sync` to the export command.
 
 ## Notes
 - This repo is public: never commit garmin.json, labs.json or exported CSVs.

@@ -47,10 +47,10 @@
   // ── Log form ──
   const stars = [['morningEnergy','Morning energy'], ['afternoonEnergy','Afternoon energy'], ['cogSharpness','Mental sharpness']];
   const star = ([k,l]) => `<div class="field"><span class="field-lbl">${l}</span><div class="stars" data-f="${k}" role="group" aria-label="${l}, 1 to 5">${[1,2,3,4,5].map(i => `<button type="button" class="star" data-v="${i}">${i}</button>`).join('')}</div></div>`;
-  const num = ([k,l]) => `<div class="field"><label class="field-lbl" for="e_${k}">${l}</label><input type="number" inputmode="numeric" min="0" max="${k === 'interruptions' ? 20 : 10}" id="e_${k}"></div>`;
+  const num = ([k,l]) => `<div class="field"><label class="field-lbl" for="e_${k}">${l}</label><input type="number" inputmode="numeric" min="0" max="${{ interruptions: 20, nap: 720 }[k] || 10}" id="e_${k}"></div>`;
   const check = ([k,l]) => `<div class="field"><label class="field-lbl" style="flex-shrink:1" for="e_${k}">${l}</label><input type="checkbox" id="e_${k}"></div>`;
   const yn = ([k,l]) => `<div class="field"><span class="field-lbl">${l}</span><div class="yn-row" data-yn="${k}"><button type="button" class="yn-btn" data-v="yes">Yes</button><button type="button" class="yn-btn" data-v="no">No</button></div></div>`;
-  const numKeys = ['fatigue','physical','mental','interruptions','congestion'], flagKeys = ['crash','redflag'];
+  const numKeys = ['fatigue','physical','mental','interruptions','nap','congestion'], flagKeys = ['crash','redflag'];
   const starKeys = [...stars.map(s => s[0]), 'mood'], ynKeys = ['caffeine','alcohol'], textKeys = ['bed','wake','note'];
 
   $('view-log').innerHTML = `
@@ -67,10 +67,10 @@
         <input type="text" id="e_ex" placeholder="e.g. a route or session" autocomplete="off" autocapitalize="sentences" role="combobox" aria-expanded="false" aria-controls="exList" aria-autocomplete="list">
         <div id="exList" class="tag-list" role="listbox" hidden></div></div></div>
     ${num(['physical','Physical effort (0-10)'])}${num(['mental','Mental effort (0-10)'])}
-    <div class="section-head">Last night's sleep</div>
+    <div class="section-head">Sleep</div>
     <div class="field"><label class="field-lbl" for="e_bed">Bedtime</label><input type="time" id="e_bed"></div>
     <div class="field"><label class="field-lbl" for="e_wake">Woke up</label><input type="time" id="e_wake"></div>
-    ${num(['interruptions','Interruptions'])}${star(['mood','Mood on waking'])}
+    ${num(['interruptions','Interruptions'])}${star(['mood','Mood on waking'])}${num(['nap','Nap during the day (minutes, 0 if none)'])}
     <div class="section-head">Symptoms</div>
     ${num(['congestion','Congestion / runny nose (0-10)'])}
     ${check(['crash','Crash / clearly worse than usual'])}${check(['redflag','Chest pain, fainting, palpitations or unusual breathlessness'])}
@@ -82,20 +82,29 @@
   $('view-history').innerHTML = `
     <div class="history-bar"><h2>All entries</h2>
       <div style="display:flex;gap:8px"><button class="export-btn" id="hCsv">Export</button><button class="export-btn" id="eGp">GP summary</button></div></div>
-    <div class="section-head">Crashes and the 2 days before</div><div id="eCrashes"></div>
     <div class="section-head">Every day</div><div id="historyList"></div>
     <div class="section-head">Sync</div><p class="field-lbl" id="syncInfo"></p>
     <div style="display:flex;gap:8px;margin-top:8px"><input type="text" id="syncKey" aria-label="Sync key" placeholder="Paste sync key" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0">
       <button class="export-btn" id="syncBtn"></button></div>`;
 
   $('view-stats').innerHTML = `
+    <div class="section-head">Last 7 days</div><p class="field-lbl" id="weekNote"></p>
     <div class="stats-grid" id="statsGrid"></div>
-    <div class="corr-section"><h3>Time in bed vs. energy</h3><div id="corrCharts"></div></div>
-    <div class="section-head">Garmin history</div>
-    <select id="hRange" aria-label="Period shown"><option value="26">Last 6 months</option><option value="52">Last 12 months</option><option value="999">Everything</option></select>
-    <div id="hCharts"></div>
+    <div class="section-head">Fatigue and energy</div>
+    <select id="tRange" aria-label="Period shown for fatigue and energy"><option value="28">Last 4 weeks</option><option value="91">Last 3 months</option><option value="0">Everything</option></select>
+    <div id="trend"></div>
+    <div class="section-head">Before each crash</div><div id="eCrashes"></div>
+    <div class="section-head">Time in bed vs. energy</div><div id="corrCharts"></div>
+    <div class="section-head">Recovery, from your watch</div>
+    <p class="field-lbl">Latest readings, next to your own usual.</p>
+    <div class="stats-grid" id="recCards"></div>
+    <div class="chart-title">On your more tired days</div><div id="recCompare"></div>
+    <select id="hRange" style="margin-top:1.5rem" aria-label="Period shown"><option value="13">Last 3 months</option><option value="26" selected>Last 6 months</option><option value="52">Last 12 months</option><option value="999">Everything</option></select>
+    <div id="recCharts"></div>
+    <div class="section-head">Activity, from your watch</div><div id="hCharts"></div>
     <p class="field-lbl" id="eGarmin" style="margin-top:1rem"></p>
-    <label class="export-btn" style="display:inline-block;margin-top:8px">Import Garmin file<input type="file" id="eImport" accept=".json" hidden></label>`;
+    <details><summary>Import a file by hand</summary><p class="field-lbl">Garmin updates arrive on their own, so you rarely need this.</p>
+      <label class="export-btn" style="display:inline-block;margin-top:8px">Import Garmin file<input type="file" id="eImport" accept=".json" hidden></label></details>`;
 
   const picked = {}; // star and yes/no answers
   let tags = [], dirty = false;
@@ -234,22 +243,15 @@
 
   // ── History ──
   function renderHistory() {
-    const L = logs(), G = garmin(), dates = Object.keys(L).sort().reverse();
-    const crashes = dates.filter(d => L[d].crash);
-    $('eCrashes').innerHTML = crashes.map(d => `<div class="entry-card"><div><div class="entry-date">Crash: ${longDate(d)}</div>${
-      [1,2].map(i => { const p = ago(d,i), e = L[p], acts = G.days[p]?.activities || [], h = e && nightHours(e);
-        const bits = [e && `effort ${esc(e.physical === '' ? '?' : e.physical ?? '?')} body / ${esc(e.mental === '' ? '?' : e.mental ?? '?')} mind`, ...(e?.exercise || []).map(esc),
-          h && `${h}h in bed`, esc(e?.note), ...acts.map(a => esc(`${a.sport} ${a.minutes} min`))].filter(Boolean);
-        return `<div class="field-lbl">${longDate(p)}: ${bits.join('; ') || 'nothing logged'}</div>`; }).join('')
-    }</div></div>`).join('') || '<p class="field-lbl">None logged.</p>';
-    const tone = v => v >= 4 ? 'hi' : v >= 3 ? 'mid' : 'lo', has = v => v !== '' && v != null;
+    const L = logs(), dates = Object.keys(L).sort().reverse();
+    const tone = v => v >= 4 ? 'hi' : v >= 3 ? 'mid' : 'lo';
     $('historyList').innerHTML = dates.map(d => { const e = L[d], h = nightHours(e);
       const pill = (k, l) => e[k] ? `<span class="pill ${tone(e[k])}">${l} ${esc(e[k])}</span>` : '';
       return `<div class="entry-card"><div style="flex:1;min-width:0;cursor:pointer" data-open="${d}" role="button" tabindex="0" aria-label="Edit ${longDate(d)}">
         <div class="entry-date">${longDate(d)} ${d.slice(0,4)}</div><div class="entry-scores">
         ${e.redflag ? '<span class="pill lo">warning symptoms</span>' : ''}${e.crash ? '<span class="pill lo">crash</span>' : ''}
         ${has(e.fatigue) ? `<span class="pill ${e.fatigue >= 6 ? 'lo' : e.fatigue >= 3 ? 'mid' : 'hi'}">fatigue ${esc(e.fatigue)}/10</span>` : ''}
-        ${pill('morningEnergy','AM')}${pill('afternoonEnergy','PM')}${pill('cogSharpness','sharp')}${pill('mood','mood')}
+        ${pill('morningEnergy','AM')}${pill('afternoonEnergy','PM')}${pill('cogSharpness','sharp')}${pill('mood','mood')}${e.nap > 0 ? `<span class="pill">nap ${esc(e.nap)} min</span>` : ''}
         ${(e.exercise || []).map(t => `<span class="pill">${esc(t)}</span>`).join('')}</div></div>
         <div class="entry-sleep"><strong>${h ? h + 'h' : '—'}</strong>in bed</div>
         <button class="del-btn" data-del="${d}" aria-label="Delete ${longDate(d)}">✕</button></div>`; }).join('')
@@ -269,47 +271,84 @@
 
   // ── Stats ──
   const avg = v => { v = v.filter(x => x !== '' && x != null && !isNaN(x)).map(Number); return v.length ? +(v.reduce((a,b) => a+b, 0) / v.length).toFixed(1) : null; };
+  const has = v => v !== '' && v != null;
+  const short = d => new Date(d + 'T12:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: '2-digit' });
+  const dayMonth = d => new Date(d + 'T12:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+  const n = (c, one, many) => `${c} ${c === 1 ? one : many}`;
+  const span = (from, to) => { const out = []; for (let d = from; d <= to; d = ago(d, -1)) out.push(d); return out; };
+  const card = (v, l, sub) => `<div class="stat-card"><div class="stat-lbl">${l}</div><div class="stat-val">${v}</div><div class="stat-sub">${sub}</div></div>`;
+  const table = (head, rows) => `<div class="table-wrap"><table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
+
   function renderStats() {
-    const E = Object.values(logs()), get = k => avg(E.map(e => e[k])), show = (v, unit) => v == null ? '—' : v + unit;
-    $('statsGrid').innerHTML = E.length ? [[E.length, 'Days logged'], [E.filter(e => e.crash).length, 'Crashes'],
-      [show(get('fatigue'), '/10'), 'Avg fatigue'], [show(get('morningEnergy'), '/5'), 'Avg morning energy'], [show(get('afternoonEnergy'), '/5'), 'Avg afternoon energy'],
-      [show(get('cogSharpness'), '/5'), 'Avg sharpness'], [show(avg(E.map(nightHours)), 'h'), 'Avg time in bed'], [show(get('mood'), '/5'), 'Avg mood on waking']]
-      .map(([v, l]) => `<div class="stat-card"><div class="stat-val">${v}</div><div class="stat-lbl">${l}</div></div>`).join('')
-      : '<div class="empty-state" style="grid-column:1/-1">No entries yet.</div>';
-    const slept = E.filter(nightHours);
-    $('corrCharts').innerHTML = slept.length < 3 ? '<div style="font-size:0.78rem;color:var(--ink3)">Log at least 3 nights to compare.</div>'
-      : [['morningEnergy','Morning energy'], ['afternoonEnergy','Afternoon energy'], ['cogSharpness','Mental sharpness'], ['mood','Mood on waking']].map(([k, l]) => {
-        const by = {}; slept.filter(e => e[k]).forEach(e => (by[Math.floor(nightHours(e))] ||= []).push(e[k]));
-        const rows = Object.keys(by).map(Number).sort((a,b) => a-b).map(h => { const a = avg(by[h]);
-          return `<div class="corr-row"><div class="corr-lbl">${h}h in bed (n=${by[h].length})</div><div class="corr-bar-wrap"><div class="corr-bar" style="width:${a/5*100}%;background:var(--accent)"></div></div><div class="corr-val">${a}/5</div></div>`; }).join('');
-        return rows && `<div style="margin-bottom:1.25rem"><div class="stat-lbl" style="margin-bottom:8px">${l}</div>${rows}</div>`; }).join('');
-    renderHistoryCharts();
+    const L = logs();
+    renderWeek(L); renderTrend(L); renderCrashes(L); renderBed(L); renderHistoryCharts();
   }
 
-  // ── Garmin history: weekly totals and averages, facts only, no targets ──
+  function renderWeek(L) {
+    const today = local(new Date()), pick = from => span(ago(today, from + 6), ago(today, from)).map(d => L[d]).filter(Boolean);
+    const now = pick(0), before = pick(7), mins = E => { const a = avg(E.map(e => e.nap)); return a == null ? null : Math.round(a); };
+    const row = (label, f, unit) => { const a = f(now), b = f(before); return card(a == null ? '–' : a + unit, label, `Week before: ${b == null ? 'no entries' : b + unit}`); };
+    $('weekNote').textContent = `${now.length} of 7 days logged${before.length ? `, ${before.length} of 7 the week before` : ''}.`;
+    $('statsGrid').innerHTML = [['Fatigue', E => avg(E.map(e => e.fatigue)), '/10'], ['Crash days', E => E.length ? E.filter(e => e.crash).length : null, ''],
+      ['Morning energy', E => avg(E.map(e => e.morningEnergy)), '/5'], ['Afternoon energy', E => avg(E.map(e => e.afternoonEnergy)), '/5'],
+      ['Time in bed', E => avg(E.map(nightHours)), 'h'], ['Nap per day', mins, ' min']].map(r => row(...r)).join('');
+  }
+
+  function renderTrend(L) {
+    const box = $('trend'), all = Object.keys(L).sort(), today = local(new Date()); box.innerHTML = '';
+    if (!all.length) { box.innerHTML = '<p class="field-lbl">No entries yet.</p>'; return; }
+    const N = +$('tRange').value, start = N ? ago(today, N - 1) : all[0], xs = span(start, all[all.length-1] > today ? all[all.length-1] : today);
+    const crash = d => L[d]?.crash;
+    const line = (title, ticks, series, unit) => plot(box, { title, xs, ticks, crash,
+      legend: [...(series.length > 1 ? series.map(([, l, c]) => [c, l]) : []), ...(xs.some(crash) ? [['crash', 'Crash day']] : [])],
+      has: d => series.some(([k]) => has(L[d]?.[k])) || crash(d),
+      say: d => [...series.filter(([k]) => has(L[d]?.[k])).map(([k, l]) => `${series.length > 1 ? l + ' ' : ''}${esc(L[d][k])}${unit}`), crash(d) && 'crash day'].filter(Boolean).join(', '),
+      marks: (x, y) => series.map(([k, , c]) => {
+        const seen = xs.map((d, i) => has(L[d]?.[k]) ? [x(i), y(+L[d][k]), i] : null);
+        const path = seen.map((p, i) => p && seen[i-1] ? `M${seen[i-1][0]} ${seen[i-1][1]}L${p[0]} ${p[1]}` : '').join(''); // a missed day breaks the line
+        return `<path d="${path}" fill="none" stroke="${c}" stroke-width="2"/>` + seen.filter(Boolean).map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${c}" stroke="var(--paper)" stroke-width="1.5"/>`).join('');
+      }).join('') });
+    line('Fatigue (10 is worst)', [0, 5, 10], [['fatigue', 'Fatigue', 'var(--accent)']], '/10');
+    line('Energy (5 is best)', [1, 3, 5], [['morningEnergy', 'Morning', 'var(--accent)'], ['afternoonEnergy', 'Afternoon', 'var(--blue)']], '/5');
+  }
+
+  function renderCrashes(L) {
+    const G = garmin().days, crashes = Object.keys(L).filter(d => L[d].crash).sort().reverse(), dash = v => has(v) ? esc(v) : '–';
+    $('eCrashes').innerHTML = crashes.slice(0, 5).map(d => {
+      const ds = [ago(d, 2), ago(d, 1), d], cell = f => ds.map(x => f(L[x] || {}, G[x] || {}));
+      const rows = [['Exercise', ...cell((e, g) => [...(e.exercise || []), ...(g.activities || []).map(a => `${a.sport} ${a.minutes} min`)].map(esc).join('<br>') || '–')],
+        ['Physical effort', ...cell(e => dash(e.physical))], ['Mental effort', ...cell(e => dash(e.mental))], ['Fatigue', ...cell(e => dash(e.fatigue))],
+        ['Time in bed', ...cell(e => nightHours(e) ? nightHours(e) + 'h' : '–')], ['Nap', ...cell(e => has(e.nap) ? `${esc(e.nap)} min` : '–')],
+        ['Watch stress', ...cell((e, g) => dash(g.stress))]].filter(r => r.slice(1).some(v => v !== '–'));
+      return `<div class="chart-title">${longDate(d)}</div>${table(['', '2 days before', 'Day before', 'Crash day'], rows)}`;
+    }).join('') + (crashes.length > 5 ? '<p class="field-lbl">Showing the latest 5. Older ones are marked in History.</p>' : '') || '<p class="field-lbl">No crashes logged.</p>';
+  }
+
+  function renderBed(L) {
+    const slept = Object.values(L).filter(nightHours), by = {};
+    slept.forEach(e => (by[Math.floor(nightHours(e))] ||= []).push(e));
+    const mean5 = (E, k) => { const a = avg(E.map(e => e[k])); return a == null ? '–' : `${a}/5`; };
+    $('corrCharts').innerHTML = slept.length < 3 ? `<p class="field-lbl">Shows after 3 nights. ${n(slept.length, 'night', 'nights')} logged so far.</p>`
+      : table(['In bed', 'Nights', 'Morning', 'Afternoon'], Object.keys(by).map(Number).sort((a,b) => a-b).map(h => [`${h}–${h+1}h`, by[h].length, mean5(by[h], 'morningEnergy'), mean5(by[h], 'afternoonEnergy')]));
+  }
+
+  // ── Garmin: facts only, no targets ──
   const monday = d => ago(d, (new Date(d + 'T12:00').getDay() + 6) % 7);
   const mean = v => v.length ? v.reduce((a,b) => a+b, 0) / v.length : null;
-  const short = d => new Date(d + 'T12:00').toLocaleDateString('en-AU', { day:'numeric', month:'short', year:'2-digit' });
-  const n = (c, one, many) => `${c} ${c === 1 ? one : many}`;
-  const metrics = [
-    ['steps', 'Steps per day', 'bar', v => Math.round(v).toLocaleString('en-AU'), w => `${n(w.nSteps, 'day', 'days')} recorded`],
-    ['mins', 'Activity minutes per week', 'bar', v => `${Math.round(v)} min`, w => n(w.nActs, 'activity', 'activities')],
-    ['exHr', 'Average heart rate during activities', 'dot', v => `${Math.round(v)} bpm`, w => n(w.nActs, 'activity', 'activities')],
-    ['sleep', 'Sleep per night', 'dot', v => `${v.toFixed(1)} h`, w => `${n(w.nSleep, 'night', 'nights')} recorded`],
-    ['rhr', 'Resting heart rate', 'dot', v => `${Math.round(v)} bpm`, w => `${n(w.nRhr, 'day', 'days')} recorded`]];
+  const whole = v => Math.round(v).toLocaleString('en-AU');
+  const metrics = [['steps', 'Steps/day', whole], ['mins', 'Activity min', whole], ['exHr', 'Activity HR', whole], ['rhr', 'Resting HR, overnight', whole], ['rhrDay', 'Resting HR, daytime', whole],
+    ['stress', 'Stress', whole], ['bodyBattery', 'Body Battery high', whole], ['sleepHours', 'Sleep h', v => v.toFixed(1)], ['hrv', 'HRV', whole]];
 
   function weekly(days) {
     const dates = Object.keys(days).sort(); if (!dates.length) return [];
     const by = {}; dates.forEach(d => (by[monday(d)] ||= []).push(days[d]));
     const out = [], last = monday(dates[dates.length-1]);
     for (let w = monday(dates[0]); w <= last; w = ago(w, -7)) {
-      const ds = by[w] || [], acts = ds.flatMap(d => d.activities || []);
-      const vals = k => ds.map(d => d[k]).filter(v => v != null);
-      const hr = acts.filter(a => a.avgHr && a.minutes), hrMin = hr.reduce((t,a) => t + a.minutes, 0);
-      out.push({ week: w, steps: mean(vals('steps')), nSteps: vals('steps').length,
-        mins: acts.length ? acts.reduce((t,a) => t + a.minutes, 0) : null, nActs: acts.length,
-        exHr: hrMin ? hr.reduce((t,a) => t + a.avgHr * a.minutes, 0) / hrMin : null, // longer sessions count more
-        sleep: mean(vals('sleepHours')), nSleep: vals('sleepHours').length, rhr: mean(vals('rhr')), nRhr: vals('rhr').length });
+      const ds = by[w] || [], acts = ds.flatMap(d => d.activities || []), vals = k => ds.map(d => d[k]).filter(v => v != null);
+      const hr = acts.filter(a => a.avgHr && a.minutes), hrMin = hr.reduce((t,a) => t + a.minutes, 0), o = { week: w };
+      ['steps', 'rhr', 'rhrDay', 'stress', 'bodyBattery', 'sleepHours', 'hrv'].forEach(k => o[k] = mean(vals(k)));
+      out.push({ ...o, nSteps: vals('steps').length, nActs: acts.length, mins: acts.length ? acts.reduce((t,a) => t + a.minutes, 0) : null,
+        exHr: hrMin ? hr.reduce((t,a) => t + a.avgHr * a.minutes, 0) / hrMin : null }); // longer sessions count more
     }
     return out;
   }
@@ -321,47 +360,100 @@
     return t;
   }
 
-  function chart(box, weeks, [key, title, kind, fmt, count]) {
-    const vals = weeks.map(w => w[key]).filter(v => v != null); if (vals.length < 3) return false; // too few to chart; still in the table
-    const W = 480, H = 130, L = 46, R = 6, T = 8, B = 20, slot = (W-L-R) / weeks.length;
-    const ticks = niceScale(kind === 'bar' ? 0 : Math.min(...vals), Math.max(...vals)), lo = ticks[0], hi = ticks[ticks.length-1];
-    const x = i => L + slot * (i + .5), y = v => T + (H-T-B) * (1 - (v-lo) / (hi-lo));
-    const axis = ticks.map(t => `<line x1="${L}" x2="${W-R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--rule)"/><text x="${L-6}" y="${y(t)+3}" text-anchor="end">${t.toLocaleString('en-AU')}</text>`).join('');
-    const every = Math.max(1, Math.ceil(weeks.length / 5));
-    const months = weeks.map((w,i) => i % every === 0 && x(i) < W - 45 ? `<text x="${x(i)-slot/2}" y="${H-5}">${new Date(w.week+'T12:00').toLocaleDateString('en-AU',{month:'short',year:'2-digit'})}</text>` : '').join('');
-    const bw = Math.min(24, Math.max(1.5, slot - 2)), r = Math.min(4, bw / 2);
-    const marks = weeks.map((w,i) => { const v = w[key]; if (v == null) return '';
-      if (kind === 'dot') return `<circle data-i="${i}" cx="${x(i)}" cy="${y(v)}" r="4" fill="var(--accent)" stroke="var(--paper)" stroke-width="1.5"/>`;
-      const a = x(i)-bw/2, b = a+bw, top = y(v), base = y(0), q = Math.min(r, base-top);
-      return `<path data-i="${i}" fill="var(--accent)" d="M${a} ${base}V${top+q}Q${a} ${top} ${a+q} ${top}H${b-q}Q${b} ${top} ${b} ${top+q}V${base}Z"/>`; }).join('');
-    const el = document.createElement('div'); el.style.marginTop = '1.25rem';
-    el.innerHTML = `<div class="stat-lbl" style="color:var(--ink2)">${title}</div><div class="stat-sub" aria-live="polite"></div>
-      <svg viewBox="0 0 ${W} ${H}" width="100%" tabindex="0" role="img" aria-label="${title}, by week. Use left and right arrow keys to read values." style="display:block;touch-action:pan-y;font-size:10px;fill:var(--ink3)">${axis}${months}<line class="cur" y1="${T}" y2="${H-B}" stroke="var(--ink3)" visibility="hidden"/>${marks}</svg>`;
+  // Evenly spaced dates for short periods, month names for long ones.
+  function dateLabels(xs, x, W) {
+    const days = (new Date(xs[xs.length-1]) - new Date(xs[0])) / 864e5, room = Math.max(2, Math.floor(W / 75));
+    const month = d => +d.slice(0,4) * 12 + +d.slice(5,7) - 1;
+    const every = days <= 60 ? Math.ceil(xs.length / room) : Math.ceil((month(xs[xs.length-1]) - month(xs[0]) + 1) / room);
+    return xs.map((d, i) => {
+      const on = days <= 60 ? i % every === 0 : i > 0 && month(d) !== month(xs[i-1]) && month(d) % every === 0;
+      if (!on || x(i) > W - 45) return '';
+      return `<text x="${x(i)}" y="100%" dy="-4" text-anchor="${i ? 'middle' : 'start'}">${days <= 60 ? dayMonth(d) : new Date(d + 'T12:00').toLocaleDateString('en-AU', { month: 'short', year: '2-digit' })}</text>`;
+    }).join('');
+  }
+
+  // One chart. xs are dates; pointing, tapping or arrow keys read out the nearest one that has data.
+  function plot(box, { title, xs, ticks, marks, has, say, when = short, legend = [], crash }) {
+    const W = box.clientWidth || 480, H = 150, L = 48, R = 8, T = 12, B = 24, slot = (W-L-R) / xs.length;
+    const lo = ticks[0], hi = ticks[ticks.length-1], x = i => L + slot * (i + .5), y = v => T + (H-T-B) * (1 - (v-lo) / (hi-lo));
+    const points = xs.map((d, i) => i).filter(i => has(xs[i])), el = document.createElement('div'); el.className = 'chart';
+    const axis = ticks.map(t => `<line x1="${L}" x2="${W-R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--rule)"/><text x="${L-8}" y="${y(t)+4}" text-anchor="end">${t.toLocaleString('en-AU')}</text>`).join('');
+    const down = crash ? xs.map((d, i) => crash(d) ? `<path d="M${x(i)-5} ${T-10}h10l-5 8z" fill="var(--bad)"/><line x1="${x(i)}" x2="${x(i)}" y1="${T-2}" y2="${H-B}" stroke="var(--bad)" stroke-dasharray="3 3"/>` : '').join('') : '';
+    const key = legend.map(([c, l]) => `<span>${c === 'crash' ? '<i style="color:var(--bad)">▼</i>' : c === 'hollow' ? '<i class="dot" style="border:2px solid var(--accent)"></i>' : `<i class="dot" style="background:${c}"></i>`}${l}</span>`).join('');
+    el.innerHTML = `<div class="chart-title">${title}</div><div class="stat-sub" aria-live="polite"></div>${key ? `<div class="legend">${key}</div>` : ''}
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" tabindex="0" role="img" aria-label="${title}. Use left and right arrow keys to read values.">${axis}${dateLabels(xs, x, W)}<line class="cur" y1="${T}" y2="${H-B}" stroke="var(--ink3)" visibility="hidden"/>${down}${marks(x, y, slot)}</svg>`;
     box.append(el);
     const svg = el.querySelector('svg'), out = el.querySelector('.stat-sub'), cur = el.querySelector('.cur');
-    let at = weeks.length - 1;
-    const show = (i, line = true) => { at = Math.max(0, Math.min(weeks.length-1, i)); const w = weeks[at], v = w[key];
-      out.textContent = `Week of ${short(w.week)}: ${v == null ? 'nothing recorded' : `${fmt(v)} (${count(w)})`}`;
-      cur.setAttribute('x1', x(at)); cur.setAttribute('x2', x(at)); cur.setAttribute('visibility', line ? 'visible' : 'hidden'); };
-    const move = e => { const b = svg.getBoundingClientRect(); show(Math.floor(((e.clientX-b.left) / b.width * W - L) / slot)); };
+    if (!points.length) { out.textContent = 'Nothing recorded in this period'; return; }
+    let at = points.length - 1;
+    const show = (p, line = true) => { at = Math.max(0, Math.min(points.length-1, p)); const i = points[at];
+      out.innerHTML = `${when(xs[i])}: ${say(xs[i])}`; cur.setAttribute('x1', x(i)); cur.setAttribute('x2', x(i)); cur.setAttribute('visibility', line ? 'visible' : 'hidden'); };
+    const move = e => { const b = svg.getBoundingClientRect(), i = ((e.clientX-b.left) / b.width * W - L) / slot - .5;
+      show(points.reduce((best, p, j) => Math.abs(p-i) < Math.abs(points[best]-i) ? j : best, 0)); };
     svg.onpointermove = move; svg.onpointerdown = move; svg.onfocus = () => show(at);
-    svg.onpointerleave = svg.onblur = () => show(weeks.length-1, false);
+    svg.onpointerleave = svg.onblur = () => show(points.length-1, false);
     svg.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); show(at + d); } };
     show(at, false);
-    return true;
+  }
+
+  // Latest reading of each kind next to your own usual (median of the 28 days before, if there are 7 readings).
+  function recoveryCards(days) {
+    const dates = Object.keys(days).sort().reverse();
+    return [['Resting heart rate', ['rhr', 'rhrDay'], ' bpm'], ['Stress', ['stress'], ''], ['Body Battery high', ['bodyBattery'], ''], ['Sleep', ['sleepHours'], 'h'], ['HRV', ['hrv'], ' ms']].map(([label, keys, unit]) => {
+      const d = dates.find(d => keys.some(k => days[d][k] != null)); if (!d) return '';
+      const k = keys.find(k => days[d][k] != null), usual = baseline(days, d, k);
+      return card(days[d][k] + unit, label, `${dayMonth(d)}${k === 'rhrDay' ? ', daytime estimate' : ''}<br>${usual ? `Usual: ${usual}${unit}` : 'Usual: needs 7 recent days'}`);
+    }).join('');
+  }
+
+  // Do the watch readings differ on your worse days? Needs 5 days of each before it says anything.
+  function compare(days) {
+    const L = logs(), scored = Object.keys(L).filter(d => has(L[d].fatigue) && days[d]), hi = scored.filter(d => L[d].fatigue >= 6), lo = scored.filter(d => L[d].fatigue < 6);
+    const rows = [['Resting HR, overnight', 'rhr'], ['Resting HR, daytime', 'rhrDay'], ['Stress', 'stress'], ['Body Battery high', 'bodyBattery'], ['Body Battery low', 'bodyBatteryLow'], ['Sleep h', 'sleepHours'], ['HRV', 'hrv']].map(([l, k]) => {
+      const a = hi.map(d => days[d][k]).filter(has), b = lo.map(d => days[d][k]).filter(has);
+      return a.length >= 5 && b.length >= 5 && [l, `${avg(a)} (${a.length} days)`, `${avg(b)} (${b.length} days)`]; }).filter(Boolean);
+    return rows.length ? table(['Average', 'Fatigue 6 or more', 'Fatigue under 6'], rows)
+      : `<p class="field-lbl">Shows after 5 days with fatigue of 6 or more and 5 days under 6, all with the watch worn. So far: ${hi.length} and ${lo.length}.</p>`;
   }
 
   function renderHistoryCharts() {
-    const box = $('hCharts'), weeks = weekly(garmin().days).slice(-$('hRange').value); box.innerHTML = '';
-    if (!weeks.length) { box.innerHTML = '<p class="field-lbl" style="margin-top:8px">No Garmin data loaded.</p>'; return; }
-    const missing = metrics.filter(m => !chart(box, weeks, m)).map(m => m[1].toLowerCase());
-    const cell = (w, [k,,,fmt]) => `<td style="padding:4px 8px 4px 0">${w[k] == null ? '–' : fmt(w[k])}</td>`;
-    box.insertAdjacentHTML('beforeend', `<p class="field-lbl" style="margin-top:1rem">A gap means nothing was recorded, not that nothing was done. Averages only use days the watch recorded, so check the day count. The latest week may be incomplete.${missing.length ? ` Not enough data in this period to chart: ${missing.join(', ')}.` : ''}</p>
-      <details style="margin-top:8px;font-size:0.72rem"><summary>Show as a table</summary><div style="overflow-x:auto"><table style="white-space:nowrap;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums">
-      <tr>${['Week of', 'Steps/day', 'Activity', 'Activity HR', 'Sleep', 'Resting HR'].map(h => `<th style="padding:4px 8px 4px 0">${h}</th>`).join('')}</tr>
-      ${[...weeks].reverse().map(w => `<tr><td style="padding:4px 8px 4px 0">${short(w.week)}</td>${metrics.map(m => cell(w, m)).join('')}</tr>`).join('')}</table></div></details>`);
+    const days = garmin().days, weeks = weekly(days).slice(-$('hRange').value), rec = $('recCharts'), box = $('hCharts'); rec.innerHTML = box.innerHTML = '';
+    $('recCards').innerHTML = recoveryCards(days); $('recCompare').innerHTML = compare(days);
+    if (!weeks.length) { rec.innerHTML = '<p class="field-lbl">No Garmin data loaded.</p>'; return; }
+    const xs = span(weeks[0].week, ago(weeks[weeks.length-1].week, -6)), missing = [];
+    const dots = (title, name, keys, ticks, say, legend) => {
+      const get = d => keys.map(k => days[d]?.[k]).find(v => v != null), vals = xs.map(get).filter(v => v != null);
+      if (vals.length < 3) return missing.push(name);
+      plot(rec, { title, xs, ticks: ticks || niceScale(Math.min(...vals), Math.max(...vals)), has: d => get(d) != null, say, legend,
+        marks: (x, y) => xs.map((d, i) => get(d) == null ? '' : days[d][keys[0]] != null ? `<circle cx="${x(i)}" cy="${y(get(d))}" r="4" fill="var(--accent)" stroke="var(--paper)" stroke-width="1"/>`
+          : `<circle cx="${x(i)}" cy="${y(get(d))}" r="3.5" fill="var(--paper)" stroke="var(--accent)" stroke-width="2"/>`).join('') });
+    };
+    dots('Resting heart rate', 'resting heart rate', ['rhr', 'rhrDay'], null, d => days[d].rhr != null ? `${days[d].rhr} bpm, overnight` : `${days[d].rhrDay} bpm, daytime estimate`, [['var(--accent)', 'Overnight'], ['hollow', 'Daytime estimate, usually higher']]);
+    dots('HRV', 'HRV', ['hrv'], null, d => `${days[d].hrv} ms`);
+    dots('Stress score (0 to 100, daily average)', 'stress', ['stress'], [0, 50, 100], d => `${days[d].stress}`);
+    const bb = d => days[d]?.bodyBattery != null && days[d]?.bodyBatteryLow != null;
+    if (xs.filter(bb).length < 3) missing.push('Body Battery');
+    else plot(rec, { title: 'Body Battery, lowest to highest', xs, ticks: [0, 50, 100], has: bb, say: d => `${days[d].bodyBatteryLow} to ${days[d].bodyBattery}`,
+      marks: (x, y, slot) => { const w = Math.min(10, Math.max(3, slot - 2)); return xs.map((d, i) => bb(d) ? `<rect x="${x(i)-w/2}" width="${w}" y="${y(days[d].bodyBattery)}" height="${Math.max(2, y(days[d].bodyBatteryLow) - y(days[d].bodyBattery))}" rx="${Math.min(4, w/2)}" fill="var(--accent)"/>` : '').join(''); } });
+    dots('Sleep', 'sleep', ['sleepHours'], null, d => `${days[d].sleepHours}h`);
+    if (missing.length) rec.insertAdjacentHTML('beforeend', `<p class="field-lbl">Too few readings to chart: ${missing.join(', ')}. ${missing.some(m => m === 'sleep' || m === 'HRV') ? 'These need the watch worn overnight, and HRV also needs a watch that records it.' : ''}</p>`);
+
+    const wk = weeks.map(w => w.week), of = Object.fromEntries(weeks.map(w => [w.week, w]));
+    const bars = (title, k, say) => { const vals = weeks.map(w => w[k]).filter(v => v != null); if (!vals.length) return;
+      plot(box, { title, xs: wk, ticks: niceScale(0, Math.max(...vals)), has: d => of[d][k] != null, say, when: d => `Week of ${short(d)}`,
+        marks: (x, y, slot) => { const w = Math.min(24, Math.max(1.5, slot - 2)), q0 = Math.min(4, w/2), base = y(0);
+          return weeks.map((o, i) => { if (o[k] == null) return ''; const a = x(i)-w/2, b = a+w, top = y(o[k]), q = Math.min(q0, base-top);
+            return `<path fill="var(--accent)" d="M${a} ${base}V${top+q}Q${a} ${top} ${a+q} ${top}H${b-q}Q${b} ${top} ${b} ${top+q}V${base}Z"/>`; }).join(''); } }); };
+    bars('Steps per day', 'steps', d => `${whole(of[d].steps)} (${n(of[d].nSteps, 'day', 'days')} recorded)`);
+    bars('Activity minutes per week', 'mins', d => `${whole(of[d].mins)} min (${n(of[d].nActs, 'activity', 'activities')})`);
+    const shown = metrics.filter(([k]) => weeks.some(w => w[k] != null));
+    box.insertAdjacentHTML('beforeend', `<p class="field-lbl">Gaps mean the watch recorded nothing.</p>
+      <details><summary>Show weekly table</summary>${table(['Week of', ...shown.map(m => m[1])], [...weeks].reverse().map(w => [short(w.week), ...shown.map(([k, , f]) => w[k] == null ? '–' : f(w[k]))]))}</details>`);
   }
   $('hRange').onchange = renderHistoryCharts;
+  $('tRange').onchange = () => renderTrend(logs());
+  let width = innerWidth;
+  window.addEventListener('resize', () => { if (innerWidth !== width && $('view-stats').classList.contains('active')) renderStats(); width = innerWidth; });
 
   // ── Exports ──
   function csv(name, rows) {
@@ -371,7 +463,7 @@
   }
   const cols = [['Morning energy /5','morningEnergy'], ['Afternoon energy /5','afternoonEnergy'], ['Sharpness /5','cogSharpness'], ['Fatigue /10','fatigue'],
     ['Physical effort /10','physical'], ['Mental effort /10','mental'], ['Exercise', e => (e.exercise || []).join('; ')], ['Bedtime','bed'], ['Woke up','wake'],
-    ['Hours in bed', nightHours], ['Interruptions','interruptions'], ['Mood on waking /5','mood'], ['Congestion /10','congestion'],
+    ['Hours in bed', nightHours], ['Interruptions','interruptions'], ['Mood on waking /5','mood'], ['Nap (minutes)','nap'], ['Congestion /10','congestion'],
     ['Crash', e => e.crash ? 'yes' : ''], ['Warning symptoms', e => e.redflag ? 'yes' : ''], ['Caffeine','caffeine'], ['Alcohol','alcohol'], ['Notes','note']];
   const cells = (e, list) => list.map(([, k]) => typeof k === 'function' ? k(e) : e[k]);
 
@@ -387,8 +479,8 @@
     const L = logs(), days = garmin().days, from = ago(local(new Date()), 90); // every log entry, plus 90 days of Garmin data
     const dates = [...new Set([...Object.keys(L), ...Object.keys(days).filter(d => d >= from)])].sort();
     if (!dates.length) return toast('Nothing to export');
-    csv('gp_summary', [['Date', ...cols.map(c => c[0]), 'Garmin resting HR', 'Garmin HRV', 'Garmin sleep h', 'Garmin steps', 'Garmin activities'],
-      ...dates.map(d => { const g = days[d] || {}; return [d, ...cells(L[d] || {}, cols), g.rhr, g.hrv, g.sleepHours, g.steps,
+    csv('gp_summary', [['Date', ...cols.map(c => c[0]), 'Garmin resting HR (overnight)', 'Garmin resting HR (daytime estimate)', 'Garmin stress', 'Garmin Body Battery high', 'Garmin Body Battery low', 'Garmin HRV', 'Garmin sleep h', 'Garmin steps', 'Garmin activities'],
+      ...dates.map(d => { const g = days[d] || {}; return [d, ...cells(L[d] || {}, cols), g.rhr, g.rhrDay, g.stress, g.bodyBattery, g.bodyBatteryLow, g.hrv, g.sleepHours, g.steps,
         (g.activities || []).map(a => `${a.sport} ${a.minutes}min HR${a.avgHr ?? '?'}`).join('; ')]; })]);
   };
 
