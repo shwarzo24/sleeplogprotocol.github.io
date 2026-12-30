@@ -51,7 +51,12 @@
   const num = ([k,l]) => `<div class="field"><label class="field-lbl" for="e_${k}">${l}</label><input type="number" inputmode="numeric" min="0" max="${{ interruptions: 20, nap: 720 }[k] || 10}" id="e_${k}"></div>`;
   const check = ([k,l]) => `<div class="field"><label class="field-lbl" style="flex-shrink:1" for="e_${k}">${l}</label><input type="checkbox" id="e_${k}"></div>`;
   const yn = ([k,l]) => `<div class="field"><span class="field-lbl">${l}</span><div class="yn-row" data-yn="${k}"><button type="button" class="yn-btn" data-v="yes">Yes</button><button type="button" class="yn-btn" data-v="no">No</button></div></div>`;
-  const numKeys = ['fatigue','physical','mental','interruptions','nap','congestion'], flagKeys = ['crash','redflag'];
+  const tagField = (k, label, hint) => `<div class="field" style="display:block"><label class="field-lbl" for="e_${k}">${label}</label>
+      <div class="tag-box"><div id="${k}Tags" class="tags"></div>
+        <input type="text" id="e_${k}" placeholder="${hint}" autocomplete="off" autocapitalize="sentences" role="combobox" aria-expanded="false" aria-controls="${k}List" aria-autocomplete="list">
+        <div id="${k}List" class="tag-list" role="listbox" hidden></div></div></div>`;
+  const headKeys = ['headWake','headMidday','headEvening'];
+  const numKeys = ['fatigue','physical','mental','interruptions','nap',...headKeys,'congestion'], flagKeys = ['crash','redflag'];
   const starKeys = [...stars.map(s => s[0]), 'mood'], ynKeys = ['caffeine','alcohol'], textKeys = ['bed','wake','note'];
 
   $('view-log').innerHTML = `
@@ -63,15 +68,17 @@
     <div class="section-head">Energy</div>
     ${stars.map(star).join('')}${num(['fatigue','Fatigue (0 none, 10 worst)'])}
     <div class="section-head">What you did</div>
-    <div class="field" style="display:block"><label class="field-lbl" for="e_ex">Exercise</label>
-      <div class="tag-box"><div id="exTags" class="tags"></div>
-        <input type="text" id="e_ex" placeholder="e.g. a route or session" autocomplete="off" autocapitalize="sentences" role="combobox" aria-expanded="false" aria-controls="exList" aria-autocomplete="list">
-        <div id="exList" class="tag-list" role="listbox" hidden></div></div></div>
+    ${tagField('exercise', 'Exercise', 'e.g. a route or session')}
     ${num(['physical','Physical effort (0-10)'])}${num(['mental','Mental effort (0-10)'])}
     <div class="section-head">Sleep</div>
     <div class="field"><label class="field-lbl" for="e_bed">Bedtime</label><input type="time" id="e_bed"></div>
     <div class="field"><label class="field-lbl" for="e_wake">Woke up</label><input type="time" id="e_wake"></div>
     ${num(['interruptions','Interruptions'])}${star(['mood','Mood on waking'])}${num(['nap','Nap during the day (minutes, 0 if none)'])}
+    <div class="section-head">Headache</div>
+    <p class="field-lbl" style="margin-top:8px">0 is none, 10 is worst.</p>
+    ${num(['headWake','On waking'])}${num(['headMidday','Midday'])}${num(['headEvening','Evening'])}
+    ${tagField('headTriggers', 'Possible trigger', 'e.g. screens, poor sleep')}
+    <p class="field-lbl" style="margin-top:8px">Sudden and severe, or with confusion, weakness, vision or speech changes, fever or a stiff neck: get medical care now.</p>
     <div class="section-head">Symptoms</div>
     ${num(['congestion','Congestion / runny nose (0-10)'])}
     ${check(['crash','Crash / clearly worse than usual'])}${check(['redflag','Chest pain, fainting, palpitations or unusual breathlessness'])}
@@ -87,8 +94,8 @@
   $('view-stats').innerHTML = `
     <div class="section-head">Last 7 days</div><p class="field-lbl" id="weekNote"></p>
     <div class="stats-grid" id="statsGrid"></div>
-    <div class="section-head">Fatigue and energy</div>
-    <select id="tRange" aria-label="Period shown for fatigue and energy"><option value="28">Last 4 weeks</option><option value="91">Last 3 months</option><option value="0">Everything</option></select>
+    <div class="section-head">Fatigue, energy and headaches</div>
+    <select id="tRange" aria-label="Period shown for fatigue, energy and headaches"><option value="28">Last 4 weeks</option><option value="91">Last 3 months</option><option value="0">Everything</option></select>
     <div id="trend"></div>
     <div class="section-head">Before each crash</div><div id="eCrashes"></div>
     <div class="section-head">After each activity</div><div id="afterActs"></div>
@@ -120,7 +127,7 @@
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('settings').hidden) { openSettings(false); $('gear').focus(); } });
 
   const picked = {}; // star and yes/no answers
-  let tags = [], dirty = false;
+  let dirty = false;
   function paint() {
     document.querySelectorAll('#view-log .stars').forEach(g => g.querySelectorAll('.star').forEach(b => {
       b.classList.toggle('lit', +b.dataset.v <= (picked[g.dataset.f] || 0)); b.setAttribute('aria-pressed', +b.dataset.v === +picked[g.dataset.f]); }));
@@ -136,56 +143,62 @@
   $('allowUp').checked = allowed();
   $('allowUp').onchange = ev => { write(AKEY, ev.target.checked); render(); };
 
-  // ── Exercise tags: anything saved before is suggested while typing ──
+  // ── Tag boxes (exercise, headache triggers): anything saved before in that box is suggested while typing ──
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
   const clean = s => s.replace(/\s+/g, ' ').trim();
-  function knownTags() {
-    const count = {}, L = logs();
-    Object.keys(L).sort().reverse().forEach(d => (L[d].exercise || []).forEach(t => {
-      const k = t.toLowerCase(); (count[k] ||= { name: t, n: 0 }).n++; }));
-    return Object.values(count).sort((a, b) => b.n - a.n).map(t => t.name);
+  function tagBox(key) {
+    const input = $('e_' + key), box = $(key + 'List');
+    let tags = [], options = [], at = 0;
+    function known() {
+      const count = {}, L = logs();
+      Object.keys(L).sort().reverse().forEach(d => (L[d][key] || []).forEach(t => {
+        const k = t.toLowerCase(); (count[k] ||= { name: t, n: 0 }).n++; }));
+      return Object.values(count).sort((a, b) => b.n - a.n).map(t => t.name);
+    }
+    function add(name) {
+      name = clean(name); if (!name) return;
+      name = known().find(t => same(t, name)) || name; // keep one spelling
+      if (!tags.some(t => same(t, name))) { tags.push(name); dirty = true; }
+      input.value = ''; draw(); suggest();
+    }
+    function draw() {
+      $(key + 'Tags').replaceChildren(...tags.map(t => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'tag'; b.textContent = t + ' ✕'; b.setAttribute('aria-label', 'Remove ' + t);
+        b.onclick = () => { tags = tags.filter(x => x !== t); dirty = true; draw(); }; return b; }));
+    }
+    function suggest() {
+      const q = clean(input.value), low = q.toLowerCase();
+      const hits = q ? known().filter(t => t.toLowerCase().includes(low) && !tags.some(x => same(x, t))) : [];
+      hits.sort((a, b) => b.toLowerCase().startsWith(low) - a.toLowerCase().startsWith(low));
+      options = hits.slice(0, 6).map(t => ({ value: t, label: t }));
+      if (q && ![...hits, ...tags].some(t => same(t, q))) options.push({ value: q, label: `Add "${q}"` });
+      at = 0; list();
+    }
+    function list() {
+      box.hidden = !options.length; input.setAttribute('aria-expanded', !!options.length);
+      box.replaceChildren(...options.map((o, i) => {
+        const d = document.createElement('div'); d.className = 'tag-opt' + (i === at ? ' on' : ''); d.id = key + 'Opt' + i; d.textContent = o.label;
+        d.setAttribute('role', 'option'); d.setAttribute('aria-selected', i === at);
+        d.onpointerdown = ev => ev.preventDefault(); // keep the keyboard open
+        d.onclick = () => { add(o.value); input.focus(); }; return d; }));
+      if (options.length) input.setAttribute('aria-activedescendant', key + 'Opt' + at); else input.removeAttribute('aria-activedescendant');
+    }
+    const close = () => { options = []; list(); };
+    input.oninput = input.onfocus = suggest;
+    input.onblur = close;
+    input.onkeydown = ev => {
+      if (ev.isComposing) return;
+      const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+      if (step && options.length) { ev.preventDefault(); at = (at + step + options.length) % options.length; list(); }
+      else if (ev.key === 'Enter' && options.length) { ev.preventDefault(); add(options[at].value); }
+      else if (ev.key === ',') { ev.preventDefault(); add(input.value); }
+      else if (ev.key === 'Escape') close();
+      else if (ev.key === 'Backspace' && !input.value && tags.length) { tags.pop(); dirty = true; draw(); }
+    };
+    return { get: () => [...tags], set: v => { tags = [...(v || [])]; input.value = ''; close(); draw(); },
+      commit: () => { add(input.value); close(); } }; // include text not yet turned into a tag
   }
-  let options = [], at = 0;
-  function addTag(name) {
-    name = clean(name); if (!name) return;
-    name = knownTags().find(t => same(t, name)) || name; // keep one spelling
-    if (!tags.some(t => same(t, name))) { tags.push(name); dirty = true; }
-    $('e_ex').value = ''; drawTags(); suggest();
-  }
-  function drawTags() {
-    $('exTags').replaceChildren(...tags.map(t => {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'tag'; b.textContent = t + ' ✕'; b.setAttribute('aria-label', 'Remove ' + t);
-      b.onclick = () => { tags = tags.filter(x => x !== t); dirty = true; drawTags(); }; return b; }));
-  }
-  function suggest() {
-    const q = clean($('e_ex').value), low = q.toLowerCase(), box = $('exList');
-    const hits = q ? knownTags().filter(t => t.toLowerCase().includes(low) && !tags.some(x => same(x, t))) : [];
-    hits.sort((a, b) => b.toLowerCase().startsWith(low) - a.toLowerCase().startsWith(low));
-    options = hits.slice(0, 6).map(t => ({ value: t, label: t }));
-    if (q && ![...hits, ...tags].some(t => same(t, q))) options.push({ value: q, label: `Add "${q}"` });
-    at = 0; drawList();
-  }
-  function drawList() {
-    const box = $('exList'); box.hidden = !options.length; $('e_ex').setAttribute('aria-expanded', !!options.length);
-    box.replaceChildren(...options.map((o, i) => {
-      const d = document.createElement('div'); d.className = 'tag-opt' + (i === at ? ' on' : ''); d.id = 'exOpt' + i; d.textContent = o.label;
-      d.setAttribute('role', 'option'); d.setAttribute('aria-selected', i === at);
-      d.onpointerdown = ev => ev.preventDefault(); // keep the keyboard open
-      d.onclick = () => { addTag(o.value); $('e_ex').focus(); }; return d; }));
-    if (options.length) $('e_ex').setAttribute('aria-activedescendant', 'exOpt' + at); else $('e_ex').removeAttribute('aria-activedescendant');
-  }
-  $('e_ex').oninput = suggest;
-  $('e_ex').onfocus = suggest;
-  $('e_ex').onblur = () => { options = []; drawList(); };
-  $('e_ex').onkeydown = ev => {
-    if (ev.isComposing) return;
-    const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
-    if (step && options.length) { ev.preventDefault(); at = (at + step + options.length) % options.length; drawList(); }
-    else if (ev.key === 'Enter' && options.length) { ev.preventDefault(); addTag(options[at].value); }
-    else if (ev.key === ',') { ev.preventDefault(); addTag($('e_ex').value); }
-    else if (ev.key === 'Escape') { options = []; drawList(); }
-    else if (ev.key === 'Backspace' && !$('e_ex').value && tags.length) { tags.pop(); dirty = true; drawTags(); }
-  };
+  const boxes = Object.fromEntries(['exercise', 'headTriggers'].map(k => [k, tagBox(k)]));
 
   // Median of the previous 28 days; needs at least 7 readings.
   function baseline(days, date, key) {
@@ -281,7 +294,7 @@
     [...numKeys, ...textKeys].forEach(k => $('e_'+k).value = e[k] ?? '');
     flagKeys.forEach(k => $('e_'+k).checked = !!e[k]);
     [...starKeys, ...ynKeys].forEach(k => picked[k] = e[k] || '');
-    tags = [...(e.exercise || [])]; $('e_ex').value = ''; options = []; drawList(); drawTags(); paint(); dirty = false; shown = $('eDate').value;
+    Object.keys(boxes).forEach(k => boxes[k].set(e[k])); paint(); dirty = false; shown = $('eDate').value;
     base = answers();
   }
   function answers() {
@@ -290,7 +303,7 @@
     flagKeys.forEach(k => e[k] = $('e_'+k).checked);
     textKeys.forEach(k => e[k] = $('e_'+k).value.trim());
     [...starKeys, ...ynKeys].forEach(k => e[k] = picked[k] || '');
-    e.exercise = [...tags];
+    Object.keys(boxes).forEach(k => e[k] = boxes[k].get());
     return e;
   }
   let shown, base;
@@ -301,7 +314,7 @@
   $('eDate').onchange = () => { if ($('eDate').value) openDay($('eDate').value); else $('eDate').value = shown; };
 
   $('eSave').onclick = () => {
-    addTag($('e_ex').value); options = []; drawList(); // include text not yet turned into a tag
+    Object.values(boxes).forEach(b => b.commit());
     const d = $('eDate').value, L = read(KEY, {}), old = logs()[d] || {}, now = answers(), t = Date.now();
     const changed = Object.keys(now).filter(k => JSON.stringify(now[k]) !== JSON.stringify(base[k]));
     if (!changed.length) return toast('Nothing new to save');
@@ -313,6 +326,9 @@
     fill(); render(); toast('Saved'); sync();
   };
 
+  // Highest score among the given times of day, or null if none were logged.
+  const worstHead = (e, keys = headKeys) => { const v = keys.map(k => e?.[k]).filter(x => x !== '' && x != null); return v.length ? Math.max(...v) : null; };
+
   // ── History ──
   function renderHistory() {
     const L = logs(), dates = Object.keys(L).sort().reverse();
@@ -323,7 +339,7 @@
         <div class="entry-date">${longDate(d)} ${d.slice(0,4)}</div><div class="entry-scores">
         ${e.redflag ? '<span class="pill lo">warning symptoms</span>' : ''}${e.crash ? '<span class="pill lo">crash</span>' : ''}
         ${has(e.fatigue) ? `<span class="pill ${e.fatigue >= 6 ? 'lo' : e.fatigue >= 3 ? 'mid' : 'hi'}">fatigue ${esc(e.fatigue)}/10</span>` : ''}
-        ${pill('morningEnergy','AM')}${pill('afternoonEnergy','PM')}${pill('cogSharpness','sharp')}${pill('mood','mood')}${e.nap > 0 ? `<span class="pill">nap ${esc(e.nap)} min</span>` : ''}
+        ${pill('morningEnergy','AM')}${pill('afternoonEnergy','PM')}${pill('cogSharpness','sharp')}${pill('mood','mood')}${worstHead(e) > 0 ? `<span class="pill ${worstHead(e) >= 6 ? 'lo' : worstHead(e) >= 3 ? 'mid' : 'hi'}">headache ${worstHead(e)}/10</span>` : ''}${e.nap > 0 ? `<span class="pill">nap ${esc(e.nap)} min</span>` : ''}
         ${(e.exercise || []).map(t => `<span class="pill">${esc(t)}</span>`).join('')}</div></div>
         <div class="entry-sleep"><strong>${h ? h + 'h' : '—'}</strong>in bed</div>
         <button class="del-btn" data-del="${d}" aria-label="Delete ${longDate(d)}">✕</button></div>`; }).join('')
@@ -367,6 +383,7 @@
   }
 
   function renderTrend(L) {
+    L = Object.fromEntries(Object.entries(L).map(([d, e]) => [d, { ...e, headLater: worstHead(e, ['headMidday', 'headEvening']) }]));
     const box = $('trend'), all = Object.keys(L).sort(), today = local(new Date()); box.innerHTML = '';
     if (!all.length) { box.innerHTML = '<p class="field-lbl">No entries yet.</p>'; return; }
     const N = +$('tRange').value, start = N ? ago(today, N - 1) : all[0], xs = span(start, all[all.length-1] > today ? all[all.length-1] : today);
@@ -382,6 +399,12 @@
       }).join('') });
     line('Fatigue (10 is worst)', [0, 5, 10], [['fatigue', 'Fatigue', 'var(--accent)']], '/10');
     line('Energy (5 is best)', [1, 3, 5], [['morningEnergy', 'Morning', 'var(--accent)'], ['afternoonEnergy', 'Afternoon', 'var(--blue)']], '/5');
+    if (!xs.some(d => worstHead(L[d]) != null)) return;
+    line('Headache (10 is worst)', [0, 5, 10], [['headWake', 'On waking', 'var(--accent)'], ['headLater', 'Worst later in the day', 'var(--blue)']], '/10');
+    const count = {};
+    xs.forEach(d => new Set((L[d]?.headTriggers || []).map(t => t.toLowerCase())).forEach(k => { (count[k] ||= { n: 0 }).n++; count[k].name = L[d].headTriggers.find(t => t.toLowerCase() === k); }));
+    const top = Object.values(count).sort((a, b) => b.n - a.n).slice(0, 6);
+    if (top.length) box.insertAdjacentHTML('beforeend', `<p class="field-lbl">Triggers you noted: ${top.map(t => `${esc(t.name)} (${n(t.n, 'day', 'days')})`).join(', ')}.</p>`);
   }
 
   function renderCrashes(L) {
@@ -538,7 +561,8 @@
   }
   const cols = [['Morning energy /5','morningEnergy'], ['Afternoon energy /5','afternoonEnergy'], ['Sharpness /5','cogSharpness'], ['Fatigue /10','fatigue'],
     ['Physical effort /10','physical'], ['Mental effort /10','mental'], ['Exercise', e => (e.exercise || []).join('; ')], ['Bedtime','bed'], ['Woke up','wake'],
-    ['Hours in bed', nightHours], ['Interruptions','interruptions'], ['Mood on waking /5','mood'], ['Nap (minutes)','nap'], ['Congestion /10','congestion'],
+    ['Hours in bed', nightHours], ['Interruptions','interruptions'], ['Mood on waking /5','mood'], ['Nap (minutes)','nap'], ['Headache on waking /10','headWake'], ['Headache midday /10','headMidday'], ['Headache evening /10','headEvening'],
+    ['Headache triggers', e => (e.headTriggers || []).join('; ')], ['Congestion /10','congestion'],
     ['Crash', e => e.crash ? 'yes' : ''], ['Warning symptoms', e => e.redflag ? 'yes' : ''], ['Caffeine','caffeine'], ['Alcohol','alcohol'], ['Notes','note']];
   const cells = (e, list) => list.map(([, k]) => typeof k === 'function' ? k(e) : e[k]);
 
